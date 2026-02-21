@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rotating Dial Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Outfit:wght@100;200;300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080808;
+    --fg-dim: #7a7570;
+    --fg-mid: #9e9890;
+    --fg-bright: #ede9e4;
+    --accent: #c8503a;
+    --accent-glow: rgba(200,80,58,0.12);
+    --ring-stroke: #1f1e1d;
+    --arm-color: rgba(200,80,58,0.80);
+    --arm-glow: rgba(200,80,58,0.14);
+    --controls-bg: rgba(128,128,128,0.06);
+    --controls-border: rgba(128,128,128,0.10);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: var(--bg); }
+  body {
+    color: var(--fg-dim);
+    font-family: 'DM Mono', monospace;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column;
+    min-height: 100dvh;
+    overflow-x: hidden; overflow-y: auto;
+    transition: background 0.5s ease, color 0.5s ease;
+    gap: 20px; padding: 20px 10px;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, var(--accent-glow) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  body::after {
+    content: ''; position: fixed; inset: 0; opacity: 0.02;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 100;
+  }
+  .clock-container {
+    position: relative;
+    width: min(82vw, 72vh, 540px); height: min(82vw, 72vh, 540px);
+    animation: fadeIn 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    flex-shrink: 0;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .clock-svg { width: 100%; height: 100%; overflow: visible; }
+  .ring-track { fill: none; stroke: var(--ring-stroke); stroke-width: 0.4; transition: stroke 0.5s ease; }
+  .ring-number {
+    font-family: 'DM Mono', monospace; font-weight: 500;
+    fill: var(--fg-dim); text-anchor: middle; dominant-baseline: central;
+    transition: fill 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ring-number.active { fill: var(--fg-bright); }
+  .tick { stroke: var(--fg-dim); stroke-width: 0.35; stroke-linecap: round; opacity: 0.5; transition: stroke 0.5s ease; }
+  .ring-group { transform-origin: 0 0; transition: transform 0.35s cubic-bezier(0.34, 1.4, 0.64, 1); }
+  .ring-group.smooth { transition: none; }
+  .center-dot { fill: var(--accent); transition: fill 0.5s ease; }
+  .label-text {
+    font-family: 'Outfit', sans-serif; font-weight: 300;
+    fill: var(--fg-mid); text-anchor: middle; dominant-baseline: central;
+    letter-spacing: 3px; text-transform: uppercase; opacity: 0.4;
+    transition: fill 0.5s ease;
+  }
+  .arm-line { stroke: var(--arm-color); stroke-width: 1.0; stroke-linecap: round; transition: stroke 0.5s ease; }
+  .arm-glow { stroke: var(--arm-glow); stroke-width: 8; stroke-linecap: round; transition: stroke 0.5s ease; }
+  .arm-pointer { fill: var(--accent); transition: fill 0.5s ease; }
+
+/* Digital readout */
+.digital-readout {
+font-family: ‘DM Mono’, monospace;
+font-weight: 400;
+font-size: 14px;
+letter-spacing: 2px;
+color: var(–fg-mid);
+text-align: center;
+min-height: 20px;
+transition: color 0.5s ease;
+}
+
+/* Controls */
+.controls {
+display: flex; flex-direction: column; align-items: center; gap: 14px;
+animation: fadeIn 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+animation-delay: 0.15s; animation-fill-mode: backwards;
+}
+.control-row { display: flex; align-items: center; gap: 10px; }
+.control-label {
+font-family: ‘Outfit’, sans-serif; font-weight: 300;
+font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+color: var(–fg-mid); width: 72px; text-align: right;
+transition: color 0.5s ease; flex-shrink: 0;
+}
+.pill-group {
+display: flex; border-radius: 20px;
+background: var(–controls-bg); border: 1px solid var(–controls-border); overflow: hidden;
+}
+.pill-btn {
+font-family: ‘Outfit’, sans-serif; font-weight: 300;
+font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+padding: 6px 14px; border: none; background: transparent;
+color: var(–fg-dim); cursor: pointer;
+transition: background 0.25s ease, color 0.25s ease; white-space: nowrap;
+}
+.pill-btn:hover { color: var(–fg-mid); }
+.pill-btn.active { background: var(–accent); color: #fff; }
+.swatch-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 340px; }
+.theme-swatch {
+width: 20px; height: 20px; border-radius: 50%;
+border: 2px solid transparent; cursor: pointer;
+transition: transform 0.2s ease, border-color 0.3s ease; flex-shrink: 0;
+}
+.theme-swatch:hover { transform: scale(1.2); }
+.theme-swatch.active { border-color: var(–fg-mid); }
+.theme-name-label {
+font-family: ‘Outfit’, sans-serif; font-weight: 200;
+font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+color: var(–fg-mid); height: 14px; transition: color 0.5s ease;
+}
+.orient-btn {
+width: 32px; height: 32px; border-radius: 50%;
+border: 1px solid var(–controls-border); background: var(–controls-bg);
+color: var(–fg-dim); cursor: pointer;
+display: flex; align-items: center; justify-content: center;
+transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; padding: 0;
+}
+.orient-btn:hover { color: var(–fg-mid); }
+.orient-btn.active { background: var(–accent); color: #fff; border-color: var(–accent); }
+.orient-btn svg { width: 14px; height: 14px; fill: currentColor; }
+.orient-grid {
+display: grid;
+grid-template-columns: 32px 32px 32px; grid-template-rows: 32px 32px 32px;
+gap: 3px; place-items: center;
+}
+
+/* Stopwatch controls */
+.sw-controls { display: flex; gap: 10px; }
+.sw-btn {
+font-family: ‘Outfit’, sans-serif; font-weight: 300;
+font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+padding: 8px 22px; border: none; border-radius: 20px;
+cursor: pointer; transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+.sw-btn.start {
+background: var(–accent); color: #fff; border: 1px solid var(–accent);
+}
+.sw-btn.start:hover { filter: brightness(1.15); }
+.sw-btn.stop {
+background: rgba(200,60,60,0.15); color: var(–fg-bright);
+border: 1px solid rgba(200,60,60,0.3);
+}
+.sw-btn.stop:hover { background: rgba(200,60,60,0.25); }
+.sw-btn.reset {
+background: var(–controls-bg); color: var(–fg-dim);
+border: 1px solid var(–controls-border);
+}
+.sw-btn.reset:hover { color: var(–fg-mid); }
+
+.hidden { display: none !important; }
+</style>
+
+</head>
+<body>
+
+<div class="clock-container">
+  <svg class="clock-svg" viewBox="-150 -150 300 300" id="clock"></svg>
+</div>
+
+<div class="digital-readout" id="digitalReadout"></div>
+
+<div class="controls">
+  <!-- Mode toggle -->
+  <div class="control-row">
+    <span class="control-label">Mode</span>
+    <div class="pill-group" id="modeGroup">
+      <button class="pill-btn active" data-mode="time">Time</button>
+      <button class="pill-btn" data-mode="stopwatch">Stopwatch</button>
+    </div>
+  </div>
+
+  <!-- Stopwatch controls (hidden in time mode) -->
+
+  <div class="control-row hidden" id="swRow">
+    <span class="control-label"></span>
+    <div class="sw-controls">
+      <button class="sw-btn start" id="swStartStop">Start</button>
+      <button class="sw-btn reset" id="swReset">Reset</button>
+    </div>
+  </div>
+
+  <!-- Arm direction -->
+
+  <div class="control-row">
+    <span class="control-label">Arm</span>
+    <div class="orient-grid">
+      <div></div>
+      <button class="orient-btn active" data-orient="up" title="Up">
+        <svg viewBox="0 0 24 24"><path d="M12 4l-8 8h5v8h6v-8h5z"/></svg>
+      </button>
+      <div></div>
+      <button class="orient-btn" data-orient="left" title="Left">
+        <svg viewBox="0 0 24 24"><path d="M4 12l8-8v5h8v6h-8v5z"/></svg>
+      </button>
+      <div></div>
+      <button class="orient-btn" data-orient="right" title="Right">
+        <svg viewBox="0 0 24 24"><path d="M20 12l-8-8v5H4v6h8v5z"/></svg>
+      </button>
+      <div></div>
+      <button class="orient-btn" data-orient="down" title="Down">
+        <svg viewBox="0 0 24 24"><path d="M12 20l8-8h-5V4h-6v8H4z"/></svg>
+      </button>
+      <div></div>
+    </div>
+  </div>
+
+  <div class="control-row" id="orderRow">
+    <span class="control-label">Order</span>
+    <div class="pill-group" id="orderGroup">
+      <button class="pill-btn active" data-order="hms">H · M · S</button>
+      <button class="pill-btn" data-order="smh">S · M · H</button>
+    </div>
+  </div>
+
+  <div class="control-row" id="precisionRow">
+    <span class="control-label">Precision</span>
+    <div class="pill-group" id="precisionGroup">
+      <button class="pill-btn" data-precision="hm">H · M</button>
+      <button class="pill-btn active" data-precision="hms">H · M · S</button>
+      <button class="pill-btn" data-precision="hmsms">+ ms</button>
+    </div>
+  </div>
+
+  <div class="control-row">
+    <span class="control-label">Theme</span>
+    <div class="swatch-row" id="themeBar"></div>
+  </div>
+  <div class="theme-name-label" id="themeName"></div>
+</div>
+
+<script>
+const SVG_NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("clock");
+const digitalReadout = document.getElementById('digitalReadout');
+
+// ─── STATE ────────────────────────────────────────────────
+let currentOrientation = 'up';
+let currentOrder = 'hms';
+let precision = 'hms'; // 'hm', 'hms', 'hmsms'
+let mode = 'time'; // 'time' or 'stopwatch'
+
+// Stopwatch state
+let swRunning = false;
+let swStartTime = 0;
+let swElapsed = 0; // accumulated ms when paused
+
+const orientAngles = { up: 0, right: 90, down: 180, left: 270 };
+
+// ─── THEMES ───────────────────────────────────────────────
+const themes = [
+  { name: 'Ember', swatch: '#c8503a', bg: '#080808', fgDim: '#7a7570', fgMid: '#9e9890', fgBright: '#ede9e4', accent: '#c8503a', accentGlow: 'rgba(200,80,58,0.12)', ringStroke: '#1f1e1d', armColor: 'rgba(200,80,58,0.80)', armGlow: 'rgba(200,80,58,0.14)' },
+  { name: 'Arctic', swatch: '#5b98c2', bg: '#060a0e', fgDim: '#5e7a90', fgMid: '#80a0b8', fgBright: '#d8eaf4', accent: '#5b98c2', accentGlow: 'rgba(91,152,194,0.10)', ringStroke: '#141c24', armColor: 'rgba(91,152,194,0.75)', armGlow: 'rgba(91,152,194,0.12)' },
+  { name: 'Bone', swatch: '#e8e0d4', bg: '#f0e9e0', fgDim: '#9a8e80', fgMid: '#7a6e60', fgBright: '#2e2820', accent: '#8a7460', accentGlow: 'rgba(138,116,96,0.08)', ringStroke: '#d8d0c4', armColor: 'rgba(138,116,96,0.75)', armGlow: 'rgba(138,116,96,0.10)' },
+  { name: 'Phosphor', swatch: '#39d98a', bg: '#040c06', fgDim: '#3a7a52', fgMid: '#58a874', fgBright: '#b0f0cc', accent: '#39d98a', accentGlow: 'rgba(57,217,138,0.08)', ringStroke: '#0e2014', armColor: 'rgba(57,217,138,0.70)', armGlow: 'rgba(57,217,138,0.10)' },
+  { name: 'Ultraviolet', swatch: '#9a6dd7', bg: '#09060e', fgDim: '#6e5a88', fgMid: '#9480b0', fgBright: '#ddd0f0', accent: '#9a6dd7', accentGlow: 'rgba(154,109,215,0.10)', ringStroke: '#181420', armColor: 'rgba(154,109,215,0.75)', armGlow: 'rgba(154,109,215,0.10)' },
+  { name: 'Sol', swatch: '#e0a830', bg: '#0a0804', fgDim: '#8a7850', fgMid: '#b0a078', fgBright: '#f4e8c8', accent: '#e0a830', accentGlow: 'rgba(224,168,48,0.10)', ringStroke: '#1e1810', armColor: 'rgba(224,168,48,0.70)', armGlow: 'rgba(224,168,48,0.10)' },
+  { name: 'Rose', swatch: '#d4708a', bg: '#0c0608', fgDim: '#8a6070', fgMid: '#b88898', fgBright: '#f4dce4', accent: '#d4708a', accentGlow: 'rgba(212,112,138,0.10)', ringStroke: '#1e1218', armColor: 'rgba(212,112,138,0.75)', armGlow: 'rgba(212,112,138,0.10)' },
+  { name: 'Slate', swatch: '#6a7a88', bg: '#0e1114', fgDim: '#5a6870', fgMid: '#7e8e98', fgBright: '#d0d8e0', accent: '#7a8d9c', accentGlow: 'rgba(122,141,156,0.08)', ringStroke: '#1a2028', armColor: 'rgba(122,141,156,0.70)', armGlow: 'rgba(122,141,156,0.10)' },
+  { name: 'Paper', swatch: '#f8f4ee', bg: '#f8f4ee', fgDim: '#a09888', fgMid: '#787068', fgBright: '#181614', accent: '#c8503a', accentGlow: 'rgba(200,80,58,0.06)', ringStroke: '#e0d8cc', armColor: 'rgba(200,80,58,0.65)', armGlow: 'rgba(200,80,58,0.08)' },
+  { name: 'Midnight', swatch: '#1a2744', bg: '#0c1221', fgDim: '#506888', fgMid: '#7090b4', fgBright: '#c0d8f0', accent: '#4a7abf', accentGlow: 'rgba(74,122,191,0.10)', ringStroke: '#162038', armColor: 'rgba(74,122,191,0.75)', armGlow: 'rgba(74,122,191,0.10)' },
+  { name: 'Obsidian', swatch: '#1a1a1a', bg: '#000000', fgDim: '#585858', fgMid: '#808080', fgBright: '#d0d0d0', accent: '#666666', accentGlow: 'rgba(80,80,80,0.08)', ringStroke: '#1a1a1a', armColor: 'rgba(160,160,160,0.55)', armGlow: 'rgba(160,160,160,0.08)' },
+  { name: 'Cherry', swatch: '#a01030', bg: '#0e0406', fgDim: '#884050', fgMid: '#b06878', fgBright: '#f8d0d8', accent: '#c01838', accentGlow: 'rgba(192,24,56,0.12)', ringStroke: '#200810', armColor: 'rgba(192,24,56,0.75)', armGlow: 'rgba(192,24,56,0.12)' },
+  { name: 'Moss', swatch: '#4a6e3a', bg: '#060a04', fgDim: '#4a6e40', fgMid: '#6a9458', fgBright: '#c8e0b8', accent: '#5a8a42', accentGlow: 'rgba(90,138,66,0.10)', ringStroke: '#101a0c', armColor: 'rgba(90,138,66,0.72)', armGlow: 'rgba(90,138,66,0.10)' },
+  { name: 'Copper', swatch: '#c47a48', bg: '#0c0804', fgDim: '#886848', fgMid: '#b09068', fgBright: '#f0dcc0', accent: '#c47a48', accentGlow: 'rgba(196,122,72,0.10)', ringStroke: '#1e1408', armColor: 'rgba(196,122,72,0.75)', armGlow: 'rgba(196,122,72,0.10)' },
+  { name: 'Ice', swatch: '#d8e8f0', bg: '#e8f0f4', fgDim: '#7898a8', fgMid: '#587888', fgBright: '#1a2830', accent: '#4088b0', accentGlow: 'rgba(64,136,176,0.06)', ringStroke: '#c8d8e0', armColor: 'rgba(64,136,176,0.65)', armGlow: 'rgba(64,136,176,0.08)' },
+];
+
+let currentTheme = themes[0];
+
+function applyTheme(theme) {
+  currentTheme = theme;
+  const r = document.documentElement.style;
+  Object.entries({
+    '--bg': theme.bg, '--fg-dim': theme.fgDim, '--fg-mid': theme.fgMid,
+    '--fg-bright': theme.fgBright, '--accent': theme.accent,
+    '--accent-glow': theme.accentGlow, '--ring-stroke': theme.ringStroke,
+    '--arm-color': theme.armColor, '--arm-glow': theme.armGlow,
+  }).forEach(([k, v]) => r.setProperty(k, v));
+  document.documentElement.style.background = theme.bg;
+  document.body.style.background = theme.bg;
+  document.getElementById('themeName').textContent = theme.name;
+  document.querySelectorAll('.theme-swatch').forEach((s, i) => s.classList.toggle('active', themes[i] === theme));
+}
+
+const bar = document.getElementById('themeBar');
+themes.forEach((t, i) => {
+  const s = document.createElement('div');
+  s.className = 'theme-swatch' + (i === 0 ? ' active' : '');
+  s.style.background = t.swatch;
+  const rgb = hexToRgb(t.bg);
+  if (rgb && (rgb.r + rgb.g + rgb.b) > 500) s.style.boxShadow = 'inset 0 0 0 1px rgba(0,0,0,0.12)';
+  s.addEventListener('click', () => applyTheme(t));
+  bar.appendChild(s);
+});
+
+function hexToRgb(hex) {
+  const m = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  return m ? { r: parseInt(m[1],16), g: parseInt(m[2],16), b: parseInt(m[3],16) } : null;
+}
+
+// ─── CONTROLS ─────────────────────────────────────────────
+document.querySelectorAll('.orient-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentOrientation = btn.dataset.orient;
+    document.querySelectorAll('.orient-btn').forEach(b => b.classList.toggle('active', b === btn));
+    rebuildClock(); resetCumulative(); forceUpdate();
+  });
+});
+document.querySelectorAll('#orderGroup .pill-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentOrder = btn.dataset.order;
+    document.querySelectorAll('#orderGroup .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+    rebuildClock(); resetCumulative(); forceUpdate();
+  });
+});
+document.querySelectorAll('#precisionGroup .pill-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    precision = btn.dataset.precision;
+    document.querySelectorAll('#precisionGroup .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+    rebuildClock(); resetCumulative(); forceUpdate();
+  });
+});
+
+// ─── MODE TOGGLE ──────────────────────────────────────────
+const swRow = document.getElementById('swRow');
+const precisionRow = document.getElementById('precisionRow');
+const swStartStopBtn = document.getElementById('swStartStop');
+const swResetBtn = document.getElementById('swReset');
+
+document.querySelectorAll('#modeGroup .pill-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    mode = btn.dataset.mode;
+    document.querySelectorAll('#modeGroup .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+
+    if (mode === 'stopwatch') {
+      swRow.classList.remove('hidden');
+      precisionRow.classList.add('hidden');
+      // Reset stopwatch
+      swRunning = false;
+      swElapsed = 0;
+      swStartStopBtn.textContent = 'Start';
+      swStartStopBtn.className = 'sw-btn start';
+    } else {
+      swRow.classList.add('hidden');
+      precisionRow.classList.remove('hidden');
+      swRunning = false;
+    }
+    rebuildClock(); resetCumulative(); forceUpdate();
+  });
+});
+
+// Stopwatch buttons
+swStartStopBtn.addEventListener('click', () => {
+  if (swRunning) {
+    // Stop
+    swElapsed += performance.now() - swStartTime;
+    swRunning = false;
+    swStartStopBtn.textContent = 'Start';
+    swStartStopBtn.className = 'sw-btn start';
+  } else {
+    // Start
+    swStartTime = performance.now();
+    swRunning = true;
+    swStartStopBtn.textContent = 'Stop';
+    swStartStopBtn.className = 'sw-btn stop';
+  }
+});
+
+swResetBtn.addEventListener('click', () => {
+  swRunning = false;
+  swElapsed = 0;
+  swStartStopBtn.textContent = 'Start';
+  swStartStopBtn.className = 'sw-btn start';
+  resetCumulative();
+  forceUpdate();
+});
+
+// ─── SVG HELPERS ──────────────────────────────────────────
+function el(tag, attrs = {}) {
+  const e = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+  return e;
+}
+
+// ─── CLOCK BUILD ──────────────────────────────────────────
+const ringGroups = {};
+
+function getRingDefs() {
+  const orientDeg = orientAngles[currentOrientation];
+
+  if (mode === 'stopwatch') {
+    // Stopwatch always shows H:M:S:ms — 4 rings
+    return currentOrder === 'hms' ? [
+      { id: 'hours',   count: 12,  radius: 130, fontSize: 15,  tickLen: 2.8, showEvery: 1 },
+      { id: 'minutes', count: 60,  radius: 96,  fontSize: 8.5, tickLen: 2.0, showEvery: 5 },
+      { id: 'seconds', count: 60,  radius: 64,  fontSize: 6.5, tickLen: 1.6, showEvery: 5 },
+      { id: 'millis',  count: 100, radius: 34,  fontSize: 3.5, tickLen: 1.0, showEvery: 10, smooth: true },
+    ] : [
+      { id: 'millis',  count: 100, radius: 130, fontSize: 5,   tickLen: 1.8, showEvery: 10, smooth: true },
+      { id: 'seconds', count: 60,  radius: 96,  fontSize: 8.5, tickLen: 2.0, showEvery: 5 },
+      { id: 'minutes', count: 60,  radius: 64,  fontSize: 7.5, tickLen: 1.8, showEvery: 5 },
+      { id: 'hours',   count: 12,  radius: 34,  fontSize: 11,  tickLen: 2.0, showEvery: 1 },
+    ];
+  }
+
+  const showMs = precision === 'hmsms';
+  const showSec = precision === 'hms' || showMs;
+
+  if (showMs) {
+    return currentOrder === 'hms' ? [
+      { id: 'hours',   count: 12,  radius: 130, fontSize: 15,  tickLen: 2.8, showEvery: 1 },
+      { id: 'minutes', count: 60,  radius: 96,  fontSize: 8.5, tickLen: 2.0, showEvery: 5 },
+      { id: 'seconds', count: 60,  radius: 64,  fontSize: 6.5, tickLen: 1.6, showEvery: 5 },
+      { id: 'millis',  count: 100, radius: 34,  fontSize: 3.5, tickLen: 1.0, showEvery: 10, smooth: true },
+    ] : [
+      { id: 'millis',  count: 100, radius: 130, fontSize: 5,   tickLen: 1.8, showEvery: 10, smooth: true },
+      { id: 'seconds', count: 60,  radius: 96,  fontSize: 8.5, tickLen: 2.0, showEvery: 5 },
+      { id: 'minutes', count: 60,  radius: 64,  fontSize: 7.5, tickLen: 1.8, showEvery: 5 },
+      { id: 'hours',   count: 12,  radius: 34,  fontSize: 11,  tickLen: 2.0, showEvery: 1 },
+    ];
+  } else if (showSec) {
+    return currentOrder === 'hms' ? [
+      { id: 'hours',   count: 12, radius: 124, fontSize: 16,   tickLen: 3.0, showEvery: 1 },
+      { id: 'minutes', count: 60, radius: 84,  fontSize: 8.5,  tickLen: 2.0, showEvery: 5 },
+      { id: 'seconds', count: 60, radius: 46,  fontSize: 6,    tickLen: 1.6, showEvery: 5 },
+    ] : [
+      { id: 'seconds', count: 60, radius: 124, fontSize: 9.5,  tickLen: 2.2, showEvery: 5 },
+      { id: 'minutes', count: 60, radius: 84,  fontSize: 8.5,  tickLen: 2.0, showEvery: 5 },
+      { id: 'hours',   count: 12, radius: 44,  fontSize: 13,   tickLen: 2.5, showEvery: 1 },
+    ];
+  } else {
+    return currentOrder === 'hms' ? [
+      { id: 'hours',   count: 12, radius: 120, fontSize: 18,   tickLen: 3.5, showEvery: 1 },
+      { id: 'minutes', count: 60, radius: 70,  fontSize: 9.5,  tickLen: 2.2, showEvery: 5 },
+    ] : [
+      { id: 'minutes', count: 60, radius: 120, fontSize: 10.5, tickLen: 2.5, showEvery: 5 },
+      { id: 'hours',   count: 12, radius: 58,  fontSize: 15,   tickLen: 3.0, showEvery: 1 },
+    ];
+  }
+}
+
+function rebuildClock() {
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+  const orientDeg = orientAngles[currentOrientation];
+  const ringDefs = getRingDefs();
+
+  // Arm
+  const armLen = 140;
+  const armRad = ((orientDeg - 90) * Math.PI) / 180;
+  const armX = Math.cos(armRad) * armLen;
+  const armY = Math.sin(armRad) * armLen;
+
+  svg.appendChild(el('line', { x1: 0, y1: 0, x2: armX, y2: armY, class: 'arm-glow' }));
+  svg.appendChild(el('line', { x1: 0, y1: 0, x2: armX, y2: armY, class: 'arm-line' }));
+
+  // Build rings
+  ringDefs.forEach(({ id, count, radius, fontSize, tickLen, showEvery }) => {
+    svg.appendChild(el('circle', { cx: 0, cy: 0, r: radius, class: 'ring-track' }));
+
+    const group = el('g', { class: 'ring-group' + (id === 'millis' ? ' smooth' : ''), 'data-ring': id });
+    svg.appendChild(group);
+    ringGroups[id] = group;
+
+    const step = 360 / count;
+
+    for (let i = 0; i < count; i++) {
+      const buildAngle = orientDeg + i * step;
+      const buildRad = ((buildAngle - 90) * Math.PI) / 180;
+      const showNum = i % showEvery === 0;
+
+      if (showNum) {
+        let val, label;
+        if (id === 'hours') {
+          // In stopwatch, show 0-11; in time, show 12,1-11
+          val = mode === 'stopwatch' ? i : (i === 0 ? 12 : i);
+          label = String(val).padStart(2, '0');
+        } else if (id === 'millis') {
+          val = i * 10;
+          label = String(val).padStart(3, '0');
+        } else {
+          val = i;
+          label = String(val).padStart(2, '0');
+        }
+        const nx = Math.cos(buildRad) * radius;
+        const ny = Math.sin(buildRad) * radius;
+        const textRot = buildAngle - orientDeg;
+        const text = el('text', {
+          x: nx, y: ny,
+          class: 'ring-number',
+          'data-value': String(i),
+          'font-size': fontSize,
+          transform: `rotate(${textRot}, ${nx}, ${ny})`
+        });
+        text.textContent = label;
+        group.appendChild(text);
+      } else {
+        const r1 = radius - tickLen;
+        const r2 = radius + tickLen;
+        group.appendChild(el('line', {
+          x1: Math.cos(buildRad) * r1, y1: Math.sin(buildRad) * r1,
+          x2: Math.cos(buildRad) * r2, y2: Math.sin(buildRad) * r2,
+          class: 'tick'
+        }));
+      }
+    }
+  });
+
+  // Pointer
+  const pSize = 2.8, bk = pSize * 1.3;
+  const perpRad = armRad + Math.PI / 2;
+  svg.appendChild(el('path', {
+    d: `M ${armX - Math.cos(armRad)*bk + Math.cos(perpRad)*pSize},${armY - Math.sin(armRad)*bk + Math.sin(perpRad)*pSize} L ${armX - Math.cos(armRad)*bk - Math.cos(perpRad)*pSize},${armY - Math.sin(armRad)*bk - Math.sin(perpRad)*pSize} L ${armX},${armY} Z`,
+    class: 'arm-pointer'
+  }));
+
+  // Center
+  svg.appendChild(el('circle', { cx: 0, cy: 0, r: 3, class: 'center-dot' }));
+  svg.appendChild(el('circle', { cx: 0, cy: 0, r: 9, fill: 'none', stroke: 'var(--accent)', 'stroke-width': '0.4', opacity: '0.25' }));
+
+  // Labels along arm
+  const labelIds = ringDefs.map(r => r.id);
+  const gaps = ringDefs.map((r, j) => ((j === 0 ? armLen : ringDefs[j-1].radius) + r.radius) / 2);
+  labelIds.forEach((lid, j) => {
+    const dist = gaps[j];
+    const lx = Math.cos(armRad) * dist, ly = Math.sin(armRad) * dist;
+    const abbrv = lid === 'hours' ? 'H' : lid === 'minutes' ? 'M' : lid === 'seconds' ? 'S' : 'ms';
+    const t = el('text', {
+      x: lx, y: ly, class: 'label-text', 'font-size': 3.2 - j * 0.3,
+      transform: `rotate(${0}, ${lx}, ${ly})`
+    });
+    t.textContent = abbrv;
+    svg.appendChild(t);
+  });
+}
+
+// ─── ROTATION ─────────────────────────────────────────────
+let prevS = -1, prevM = -1, prevH = -1;
+let sCum = 0, mCum = 0, hCum = 0;
+
+function resetCumulative() {
+  prevS = prevM = prevH = -1;
+  sCum = mCum = hCum = 0;
+}
+
+function getTimeValues() {
+  if (mode === 'stopwatch') {
+    let total = swElapsed;
+    if (swRunning) total += performance.now() - swStartTime;
+    total = Math.max(0, total);
+    const ms = total % 1000;
+    const totalSec = Math.floor(total / 1000);
+    const s = totalSec % 60;
+    const totalMin = Math.floor(totalSec / 60);
+    const m = totalMin % 60;
+    const h = Math.floor(totalMin / 60) % 12;
+    return { h, m, s, ms };
+  } else {
+    const now = new Date();
+    return {
+      h: now.getHours() % 12,
+      m: now.getMinutes(),
+      s: now.getSeconds(),
+      ms: now.getMilliseconds()
+    };
+  }
+}
+
+function updateDigitalReadout(h, m, s, ms) {
+  if (mode === 'stopwatch') {
+    const totalH = Math.floor((swElapsed + (swRunning ? performance.now() - swStartTime : 0)) / 3600000);
+    const hStr = String(totalH).padStart(2, '0');
+    const mStr = String(m).padStart(2, '0');
+    const sStr = String(s).padStart(2, '0');
+    const msStr = String(Math.floor(ms)).padStart(3, '0');
+    digitalReadout.textContent = `${hStr}:${mStr}:${sStr}.${msStr}`;
+  } else {
+    const now = new Date();
+    const hh = now.getHours();
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    const h12 = hh % 12 || 12;
+    const parts = [String(h12).padStart(2, '0'), String(m).padStart(2, '0')];
+    if (precision !== 'hm') parts.push(String(s).padStart(2, '0'));
+    let str = parts.join(':');
+    if (precision === 'hmsms') str += '.' + String(Math.floor(ms)).padStart(3, '0');
+    digitalReadout.textContent = str + ' ' + ampm;
+  }
+}
+
+function forceUpdate() {
+  const { h, m, s, ms } = getTimeValues();
+
+  sCum = -(s / 60) * 360;
+  mCum = -(m / 60) * 360;
+  hCum = -(h / 12) * 360;
+
+  ['seconds', 'minutes', 'hours'].forEach(id => {
+    if (!ringGroups[id]) return;
+    const cum = id === 'seconds' ? sCum : id === 'minutes' ? mCum : hCum;
+    ringGroups[id].style.transition = 'none';
+    ringGroups[id].style.transform = `rotate(${cum}deg)`;
+    void ringGroups[id].offsetHeight;
+    ringGroups[id].style.transition = '';
+    highlight(id, id === 'seconds' ? s : id === 'minutes' ? m : h);
+  });
+
+  if (ringGroups.millis) {
+    const totalMs = (mode === 'stopwatch')
+      ? (s % 10) * 1000 + ms
+      : (s % 10) * 1000 + ms;
+    const msDeg = -(totalMs / 10000) * 360;
+    ringGroups.millis.style.transform = `rotate(${msDeg}deg)`;
+    highlightMillis(Math.floor(totalMs / 100));
+  }
+
+  updateDigitalReadout(h, m, s, ms);
+  prevS = s; prevM = m; prevH = h;
+}
+
+function update() {
+  const { h, m, s, ms } = getTimeValues();
+
+  // Millis: smooth every frame
+  if (ringGroups.millis) {
+    const totalMs = (s % 10) * 1000 + ms;
+    const msDeg = -(totalMs / 10000) * 360;
+    ringGroups.millis.style.transform = `rotate(${msDeg}deg)`;
+    highlightMillis(Math.floor(totalMs / 100));
+  }
+
+  // In stopwatch mode while running, seconds/minutes/hours also update smoothly-ish
+  if (mode === 'stopwatch' && swRunning) {
+    // Update all rings every frame for responsiveness
+    sCum = -(s / 60) * 360;
+    if (ringGroups.seconds) {
+      ringGroups.seconds.style.transition = 'none';
+      ringGroups.seconds.style.transform = `rotate(${sCum}deg)`;
+      highlight('seconds', s);
+    }
+    mCum = -(m / 60) * 360;
+    if (ringGroups.minutes) {
+      ringGroups.minutes.style.transition = 'none';
+      ringGroups.minutes.style.transform = `rotate(${mCum}deg)`;
+      highlight('minutes', m);
+    }
+    hCum = -(h / 12) * 360;
+    if (ringGroups.hours) {
+      ringGroups.hours.style.transition = 'none';
+      ringGroups.hours.style.transform = `rotate(${hCum}deg)`;
+      highlight('hours', h);
+    }
+    prevS = s; prevM = m; prevH = h;
+  } else {
+    // Time mode or stopped stopwatch: discrete ticks with spring animation
+    if (s !== prevS && ringGroups.seconds) {
+      if (prevS === -1) sCum = -(s / 60) * 360;
+      else { let d = s - prevS; if (d < 0) d += 60; sCum -= (d / 60) * 360; }
+      ringGroups.seconds.style.transition = '';
+      ringGroups.seconds.style.transform = `rotate(${sCum}deg)`;
+      highlight('seconds', s); prevS = s;
+    }
+    if (m !== prevM && ringGroups.minutes) {
+      if (prevM === -1) mCum = -(m / 60) * 360;
+      else { let d = m - prevM; if (d < 0) d += 60; mCum -= (d / 60) * 360; }
+      ringGroups.minutes.style.transition = '';
+      ringGroups.minutes.style.transform = `rotate(${mCum}deg)`;
+      highlight('minutes', m); prevM = m;
+    }
+    if (h !== prevH && ringGroups.hours) {
+      if (prevH === -1) hCum = -(h / 12) * 360;
+      else { let d = h - prevH; if (d < 0) d += 12; hCum -= (d / 12) * 360; }
+      ringGroups.hours.style.transition = '';
+      ringGroups.hours.style.transform = `rotate(${hCum}deg)`;
+      highlight('hours', h); prevH = h;
+    }
+  }
+
+  updateDigitalReadout(h, m, s, ms);
+  requestAnimationFrame(update);
+}
+
+function highlight(ringId, value) {
+  if (!ringGroups[ringId]) return;
+  ringGroups[ringId].querySelectorAll('.ring-number').forEach(n => {
+    n.classList.toggle('active', parseInt(n.getAttribute('data-value')) === value);
+  });
+}
+
+function highlightMillis(bucket) {
+  if (!ringGroups.millis) return;
+  const nearest = Math.round(bucket / 10) * 10;
+  ringGroups.millis.querySelectorAll('.ring-number').forEach(n => {
+    n.classList.toggle('active', parseInt(n.getAttribute('data-value')) === (nearest % 100));
+  });
+}
+
+// ─── INIT ─────────────────────────────────────────────────
+applyTheme(themes[0]);
+rebuildClock();
+forceUpdate();
+requestAnimationFrame(update);
+</script>
+
+</body>
+</html>
